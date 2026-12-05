@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         露天賣場自動翻頁
 // @namespace    https://github.com/JJptt1980
-// @version      1.8
+// @version      1.9
 // @description  露天賣場頁捲到底自動載入下一頁；左下角「公仔總覽」一次抓 6 家信任賣場的新上架商品，依主題篩選、跨店比價
 // @match        https://www.ruten.com.tw/store/*
 // @run-at       document-idle
@@ -221,6 +221,55 @@
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => { ticking = false; check(); });
+  }, { passive: true });
+
+  // ── 手機版（product-card-v3）：露天自己會往下接，但每次只接 30 件，
+  // 而且要等底部的「載入中」露出來才開始抓，所以每捲幾秒就停在「載入中」。
+  // 露天是看「載入中」那塊有沒有進到畫面來決定要不要載入，
+  // 這裡把那塊隱形地往上挪 V3_AHEAD 個螢幕高，讓它提早載入。
+  // 挪上去之後，載完那塊可能還在畫面裡，露天就不會再觸發（卡住不接）；
+  // 這時把它暫時移出畫面再放回來，讓露天重新偵測到。
+  // 往上挪最多到畫面頂端為止：捲到最底時那塊還在畫面裡，露天才偵測得到
+  const V3_AHEAD = 3;
+  let v3Count = -1;
+  let v3Since = 0;
+  let v3Nudging = false;
+  let v3Shift = 0; // 目前往上挪了多少 px
+  function v3Place(a) {
+    const natural = a.getBoundingClientRect().top + v3Shift; // 沒挪時的位置
+    v3Shift = Math.max(0, Math.min(V3_AHEAD * window.innerHeight, natural));
+    a.style.transform = v3Shift ? `translateY(${-v3Shift}px)` : '';
+  }
+  function v3Tick() {
+    const a = document.querySelector('.product-card-v3 aside.store-bottom');
+    if (!a || v3Nudging) return;
+    if (!/載入/.test(a.textContent)) { // 到底了（或露天換了文字），恢復原狀讓使用者看得到
+      if (a.style.opacity) { a.style.transform = a.style.opacity = a.style.pointerEvents = ''; v3Shift = 0; }
+      return;
+    }
+    a.style.opacity = '0';
+    a.style.pointerEvents = 'none';
+    v3Place(a);
+    const c = document.querySelectorAll('.product-card-v3 .rt-product-card').length;
+    if (c !== v3Count) { v3Count = c; v3Since = performance.now(); return; }
+    const r = a.getBoundingClientRect();
+    if (r.top < window.innerHeight && r.bottom > 0 && performance.now() - v3Since > 1500) {
+      v3Nudging = true;
+      v3Shift = r.top + v3Shift - 2 * window.innerHeight; // 先移出畫面（到畫面下方兩個螢幕高）
+      a.style.transform = `translateY(${-v3Shift}px)`;
+      setTimeout(() => { v3Nudging = false; v3Since = performance.now(); v3Tick(); }, 300);
+    }
+  }
+  setInterval(v3Tick, 250);
+  let v3Ticking = false;
+  window.addEventListener('scroll', () => {
+    if (v3Ticking || v3Nudging || v3Shift <= 0) return;
+    v3Ticking = true;
+    requestAnimationFrame(() => {
+      v3Ticking = false;
+      const a = document.querySelector('.product-card-v3 aside.store-bottom');
+      if (a && a.style.opacity && !v3Nudging) v3Place(a);
+    });
   }, { passive: true });
 })();
 
