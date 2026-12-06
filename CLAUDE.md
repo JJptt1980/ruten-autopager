@@ -4,9 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 專案用途
 
-一支 Tampermonkey 使用者腳本 `ruten-autopager.user.js`，適用 `https://www.ruten.com.tw/store/*`，沒有建置步驟、沒有相依套件、沒有自動測試。進度、測試數據、已定案的決定都記在 `docs/STATUS.md`。
+一支 Tampermonkey 使用者腳本，適用 `https://www.ruten.com.tw/store/*`，沒有建置步驟、沒有相依套件、沒有自動測試。分兩個檔：
 
-腳本分兩部分：
+- `ruten-autopager.user.js`：篡改猴裡裝的**載入器**。每次開頁從 GitHub 抓 `ruten-autopager.core.js` 來跑（先問 API 最新 commit，再用 commit 網址抓；存在 localStorage 的 `rtap_core`，5 分鐘內不重抓；GitHub 連不上就用存的）。
+- `ruten-autopager.core.js`：**主程式**，下面說的功能都在這裡。改完 push，使用者重新整理就是新版。進度、測試數據、已定案的決定都記在 `docs/STATUS.md`。
+
+主程式分兩部分：
 
 1. **自動翻頁**（檔案前段）：露天賣場頁是 Vue SPA，「下一頁」沒有真正的網址。腳本直接點露天自己的 `.rt-pagination li.next`，把前一頁商品複製保留在列表上方，看起來像無限捲動。
    - 離畫面 3000 px 以外的舊頁包成 `.rtap-page`，由 IntersectionObserver 收起和放回，避免節點太多變卡。
@@ -22,7 +25,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 重要慣例
 
-- 每次改腳本都要調高 `@version`，Tampermonkey 才會自動更新。
+- 平常改版只改 `ruten-autopager.core.js`，並調高檔頭的 `CORE_VERSION`（「檢查更新」按鈕顯示用）；載入器不用動。
+- 只有載入方式要改時才動 `ruten-autopager.user.js`，並調高它的 `@version`，Tampermonkey 才會更新。
 - `@name`、`@namespace` 絕對不能改，否則 Tampermonkey 會當成另一支腳本，使用者收不到更新。
 - 公仔總覽只抓 `STORES` 裡的 6 家（使用者只信任這幾家，其他賣家詐騙多），不要擴大到全站搜尋。賣家數字 ID 記在 `docs/STATUS.md`。
 - 露天賣場最多只顯示 134 頁。
@@ -33,7 +37,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 沒有自動測試，在 Claude 桌面版的內建瀏覽器實測：
 
 1. 打開露天賣場頁，例如 `https://www.ruten.com.tw/store/fordaniel/`。
-2. 用 javascript 工具把腳本注入頁面執行。
+2. 用 javascript 工具把 `ruten-autopager.core.js` 注入頁面執行（測本機還沒 push 的版本）；要測載入器就注入 `ruten-autopager.user.js`，它會抓 GitHub 上的主程式。
 
 GitHub raw 的分支網址會被 CDN 快取，要從 GitHub 載入測試中的版本時，用 commit SHA 的 raw 網址。
 
