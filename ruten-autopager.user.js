@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         露天賣場自動翻頁
 // @namespace    https://github.com/JJptt1980
-// @version      1.9
+// @version      1.10
 // @description  露天賣場頁捲到底自動載入下一頁；左下角「公仔總覽」一次抓 6 家信任賣場的新上架商品，依主題篩選、跨店比價
 // @match        https://www.ruten.com.tw/store/*
 // @run-at       document-idle
@@ -55,14 +55,33 @@
     return !p || p.cur < p.total;
   }
 
+  // 露天換頁時，Vue 重畫列表會把新的列表插到我們的累積區塊「上面」，
+  // 過約 0.05 秒才回到原位；這段時間畫面整個換成別頁的商品，看起來就是每換一頁頓一下。
+  // 用 MutationObserver 盯著列表的上一層，順序一被弄亂就在畫面更新前排回來
+  let orderObs = null;
+  let orderParent = null;
+  function keepOrder() {
+    const l = getList();
+    if (acc && acc.isConnected && l && acc.nextElementSibling !== l) l.parentNode.insertBefore(acc, l);
+  }
+  function watchOrder(parent) {
+    if (orderParent === parent) return;
+    orderObs?.disconnect();
+    orderObs = new MutationObserver(keepOrder);
+    orderObs.observe(parent, { childList: true });
+    orderParent = parent;
+  }
+
   function ensureAcc(list) {
     if (acc && acc.isConnected) {
       if (acc.nextElementSibling !== list) list.parentNode.insertBefore(acc, list);
+      watchOrder(list.parentNode);
       return acc;
     }
     acc = document.createElement('div');
     acc.id = 'rtap-acc';
     list.parentNode.insertBefore(acc, list);
+    watchOrder(list.parentNode);
     return acc;
   }
 
