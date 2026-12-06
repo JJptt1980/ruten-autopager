@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         露天賣場自動翻頁
 // @namespace    https://github.com/JJptt1980
-// @version      1.10
+// @version      1.11
 // @description  露天賣場頁捲到底自動載入下一頁；左下角「公仔總覽」一次抓 6 家信任賣場的新上架商品，依主題篩選、跨店比價
 // @match        https://www.ruten.com.tw/store/*
 // @run-at       document-idle
@@ -558,6 +558,7 @@
   <button id="rtfig-seen">全部標為看過</button>
   <span id="rtfig-status" style="color:#666"></span>
   <span style="flex:1"></span>
+  <button id="rtfig-upd">檢查更新</button>
   <button id="rtfig-close">關閉</button>
 </div>
 <div class="wrap">
@@ -599,8 +600,48 @@
 
   const persist = () => save('cfg', cfg);
 
+  // 「檢查更新」：篡改猴自己要隔一段時間才去檢查新版，這裡讓使用者按一下就查。
+  // 先問 GitHub API 最新 commit，再用 commit 的網址抓腳本，避開 raw 分支網址約 5 分鐘的快取。
+  // 有新版就打開那個網址，篡改猴會跳出更新頁（篡改猴規定最後一下「更新」要使用者自己按）
+  const REPO = 'JJptt1980/ruten-autopager';
+  const verNum = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
+  const newer = (a, b) => { // a 比 b 新？
+    const x = verNum(a), y = verNum(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  async function checkUpdate() {
+    const btn = $('#rtfig-upd');
+    btn.disabled = true;
+    btn.textContent = '檢查中…';
+    let msg;
+    const mine = typeof GM_info !== 'undefined' ? GM_info.script.version : '';
+    try {
+      let url = `https://raw.githubusercontent.com/${REPO}/main/ruten-autopager.user.js?t=${Date.now()}`;
+      try {
+        const c = await fetch(`https://api.github.com/repos/${REPO}/commits/main`).then((r) => (r.ok ? r.json() : null));
+        if (c && c.sha) url = `https://raw.githubusercontent.com/${REPO}/${c.sha}/ruten-autopager.user.js`;
+      } catch (e) { /* API 被限流就用分支網址 */ }
+      const txt = await fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject(r.status)));
+      const latest = (txt.match(/@version\s+(\S+)/) || [])[1];
+      if (!latest) throw new Error('讀不到版本');
+      if (mine && !newer(latest, mine)) msg = `已是最新版 ${mine}`;
+      else {
+        msg = `有新版 ${latest}，請在跳出的頁面按「更新」再重新整理`;
+        window.open(url, '_blank');
+      }
+    } catch (e) {
+      msg = '檢查失敗，晚點再試';
+    }
+    // 結果寫在按鈕上（狀態列會被「抓最新商品」的進度蓋掉）
+    btn.textContent = msg;
+    btn.disabled = false;
+    setTimeout(() => { if (btn.isConnected) btn.textContent = '檢查更新'; }, 8000);
+  }
+
   function bind() {
     $('#rtfig-close').onclick = close;
+    $('#rtfig-upd').onclick = checkUpdate;
     $('#rtfig-refresh').onclick = refresh;
     $('#rtfig-seen').onclick = () => {
       ((cache && cache.items) || []).concat((cmp && cmp.items) || []).forEach((it) => seen.add(it.id));
